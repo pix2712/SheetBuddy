@@ -1,0 +1,234 @@
+import { store } from './state/store.js';
+import { parseFile } from './core/parser.js';
+import { runPipeline } from './core/pipeline.js';
+import { validateDataset } from './core/validator.js';
+import {
+  exportExcelSafeCSV,
+  exportStandardCSV,
+  exportJSON,
+  exportXLSXBuffer,
+  generateChangeSummary,
+  triggerBrowserDownload,
+} from './core/exporter.js';
+import { GLOBAL_RULE_TYPES } from './core/rules/globalRules.js';
+import { COLUMN_RULE_TYPES } from './core/rules/columnRules.js';
+import { loadSampleDataset } from './data/sampleData.js';
+import { initDropzone } from './ui/dropzone.js';
+import { renderAuditBar } from './ui/auditBar.js';
+import { renderToolbar } from './ui/toolbar.js';
+import { renderPreviewGrid } from './ui/previewGrid.js';
+
+const dropzoneEl = document.getElementById('dropzone-container');
+const auditBarEl = document.getElementById('auditbar-container');
+const toolbarEl = document.getElementById('toolbar-container');
+const previewGridEl = document.getElementById('previewgrid-container');
+const loadSampleBtn = document.getElementById('btn-load-sample');
+const resetAllBtn = document.getElementById('btn-reset-all');
+
+function recomputeAndSet(rawData, fileMeta, rules, uiOverrides = {}) {
+  const cleaned = runPipeline(rawData, rules);
+  const validation = validateDataset(rawData, cleaned);
+
+  const inputRows = rawData ? rawData.rows.length : 0;
+  const outputRows = cleaned.rows.length;
+  const audit = {
+    inputRows,
+    removedRows: Math.max(0, inputRows - outputRows),
+    outputRows,
+    modifiedCells: cleaned.cellDiffs.size,
+    malformedCount: validation.malformedRows.length,
+    formulaGuardCount: validation.formulaInjectionCells.length,
+    activeRuleCount: cleaned.activeRuleCount,
+  };
+
+  store.setState((prev) => ({
+    ...prev,
+    fileMeta,
+    rawData,
+    rules,
+    cleanedData: cleaned,
+    validation,
+    audit,
+    ui: { ...prev.ui, ...uiOverrides },
+  }));
+}
+
+function defaultGlobalRules() {
+  return [
+    {
+      id: 'global-trim',
+      scope: 'global',
+      type: GLOBAL_RULE_TYPES.TRIM_WHITESPACE,
+      label: 'Trim Whitespace',
+      enabled: true,
+      params: {},
+    },
+    {
+      id: 'global-empty-rows',
+      scope: 'global',
+      type: GLOBAL_RULE_TYPES.DELETE_EMPTY_ROWS,
+      label: 'Delete Empty Rows',
+      enabled: true,
+      params: {},
+    },
+  ];
+}
+
+const dropzoneApi = initDropzone(dropzoneEl, {
+  async onFileSelected(file) {
+    try {
+      const { fileMeta, rawData } = await parseFile(file, {
+        Papa: window.Papa,
+        XLSX: window.XLSX,
+      });
+      recomputeAndSet(rawData, fileMeta, defaultGlobalRules(), {
+        page: 1,
+        selectedColumnIndex: 0,
+      });
+    } catch (err) {
+      alert(`Failed to parse file: ${err.message}`);
+    }
+  },
+});
+
+loadSampleBtn?.addEventListener('click', () => {
+  const { fileMeta, rawData } = loadSampleDataset(window.Papa);
+  recomputeAndSet(rawData, fileMeta, defaultGlobalRules(), {
+    page: 1,
+    selectedColumnIndex: 0,
+  });
+});
+
+resetAllBtn?.addEventListener('click', () => {
+  store.reset();
+});
+
+const toolbarHandlers = {
+  onToggleGlobalRule(ruleType) {
+    const state = store.getState();
+    const existing = state.rules.find((r) => r.scope === 'global' && r.type === ruleType);
+    let nextRules;
+    if (existing) {
+      nextRules = state.rules.map((r) =>
+        r.id === existing.id ? { ...r, enabled: !r.enabled } : r
+      );
+    } else {
+      nextRules = [
+        ...state.rules,
+        {
+          id: `global-${ruleType}`,
+          scope: 'global',
+          type: ruleType,
+          label: ruleType,
+          enabled: true,
+          params: {},
+        },
+      ];
+    }
+    recomputeAndSet(state.rawData, state.fileMeta, nextRules);
+  },
+
+  onSelectColumn(colIndex) {
+    store.setState((prev) => ({
+      ...prev,
+      ui: { ...prev.ui, selectedColumnIndex: colIndex },
+    }));
+  },
+
+  onAddColumnAction(action, payload) {
+    const state = store.getState();
+    let type = action;
+    let label = '';
+    let params = { ...payload };
+
+    if (action === 'case-title' || action === 'case-lower' || action === 'case-upper') {
+      type = COLUMN_RULE_TYPES.CHANGE_CASE;
+      const mode = action.split('-')[1];
+      params.mode = mode;
+      label = `${mode} case (${payload.columnName})`;
+    } else if (action === COLUMN_RULE_TYPES.NORMALIZE_PHONE) {
+      label = `Normalize Phone (${payload.columnName})`;
+    } else if (action === COLUMN_RULE_TYPES.NORMALIZE_DATE) {
+      label = `Normalize Date (${payload.columnName})`;
+    } else if (action === COLUMN_RULE_TYPES.DEDUPLICATE) {
+      label = `Deduplicate (${payload.columnName})`;
+    } else if (action === COLUMN_RULE_TYPES.SPLIT_COLUMN) {
+      const delim = window.prompt('Split column using delimiter:', ' ');
+      if (delim === null) return;
+      params.delimiter = delim;
+      label = `Split "${payload.columnName}" on "${delim}"`;
+    } else if (action === COLUMN_RULE_TYPES.DELETE_COLUMN) {
+      label = `Delete Column (${payload.columnName})`;
+    } else if (action === COLUMN_RULE_TYPES.FIND_REPLACE) {
+      label = `Replace "${payload.find}" → "${payload.replace}" (${payload.columnName})`;
+    }
+
+    const newRule = {
+      id: `col-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      scope: 'column',
+      type,
+      label,
+      enabled: true,
+      params,
+    };
+
+    recomputeAndSet(state.rawData, state.fileMeta, [...state.rules, newRule], { page: 1 });
+  },
+
+  onRemoveRule(ruleId) {
+    const state = store.getState();
+    const nextRules = state.rules.filter((r) => r.id !== ruleId);
+    recomputeAndSet(state.rawData, state.fileMeta, nextRules, { page: 1 });
+  },
+
+  onExport(format) {
+    const state = store.getState();
+    const { headers, rows } = state.cleanedData;
+    const baseName = (state.fileMeta?.name || 'sheetbuddy').replace(/\.[^.]+$/, '');
+
+    if (format === 'excel-csv') {
+      const csv = exportExcelSafeCSV(headers, rows);
+      triggerBrowserDownload(csv, `${baseName}-cleaned-excel-safe.csv`, 'text/csv;charset=utf-8');
+    } else if (format === 'csv') {
+      const csv = exportStandardCSV(headers, rows);
+      triggerBrowserDownload(csv, `${baseName}-cleaned.csv`, 'text/csv;charset=utf-8');
+    } else if (format === 'json') {
+      const json = exportJSON(headers, rows);
+      triggerBrowserDownload(json, `${baseName}-cleaned.json`, 'application/json;charset=utf-8');
+    } else if (format === 'xlsx') {
+      const buf = exportXLSXBuffer(headers, rows, { XLSX: window.XLSX });
+      triggerBrowserDownload(
+        buf,
+        `${baseName}-cleaned.xlsx`,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
+    } else if (format === 'summary') {
+      const md = generateChangeSummary(state);
+      triggerBrowserDownload(md, `${baseName}-change-summary.md`, 'text/markdown;charset=utf-8');
+    }
+  },
+};
+
+const gridHandlers = {
+  onToggleDiffOnly(checked) {
+    store.setState((prev) => ({
+      ...prev,
+      ui: { ...prev.ui, showDiffOnly: checked, page: 1 },
+    }));
+  },
+  onPageChange(nextPage) {
+    store.setState((prev) => ({
+      ...prev,
+      ui: { ...prev.ui, page: nextPage },
+    }));
+  },
+};
+
+store.subscribe((state) => {
+  const hasData = Boolean(state.rawData);
+  dropzoneApi.setCompact(hasData);
+  resetAllBtn?.classList.toggle('hidden', !hasData);
+  renderAuditBar(auditBarEl, state);
+  renderToolbar(toolbarEl, state, toolbarHandlers);
+  renderPreviewGrid(previewGridEl, state, gridHandlers);
+});

@@ -1,0 +1,5 @@
+id,customer,address,notes
+1,Alice,"123 Main St
+Apt 4B","Likes ""quoted"" text"
+2,Bob,"456 Oak Ave","Multi-line
+comment here"
