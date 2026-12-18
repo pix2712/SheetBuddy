@@ -90,6 +90,8 @@ const dropzoneApi = initDropzone(dropzoneEl, {
       recomputeAndSet(rawData, fileMeta, defaultGlobalRules(), {
         page: 1,
         selectedColumnIndex: 0,
+        sortColumn: null,
+        sortDirection: null,
       });
     } catch (err) {
       alert(`${t('parseError')} ${err.message}`);
@@ -102,12 +104,46 @@ loadSampleBtn?.addEventListener('click', () => {
   recomputeAndSet(rawData, fileMeta, defaultGlobalRules(), {
     page: 1,
     selectedColumnIndex: 0,
+    sortColumn: null,
+    sortDirection: null,
   });
 });
 
 resetAllBtn?.addEventListener('click', () => {
   store.reset();
 });
+
+const auditBarHandlers = {
+  onChangeFile() {
+    dropzoneApi.triggerFilePicker();
+  },
+  onExport(format) {
+    const state = store.getState();
+    const { headers, rows } = state.cleanedData;
+    const baseName = (state.fileMeta?.name || 'sheetbuddy').replace(/\.[^.]+$/, '');
+
+    if (format === 'excel-csv') {
+      const csv = exportExcelSafeCSV(headers, rows);
+      triggerBrowserDownload(csv, `${baseName}-cleaned-excel-safe.csv`, 'text/csv;charset=utf-8');
+    } else if (format === 'csv') {
+      const csv = exportStandardCSV(headers, rows);
+      triggerBrowserDownload(csv, `${baseName}-cleaned.csv`, 'text/csv;charset=utf-8');
+    } else if (format === 'json') {
+      const json = exportJSON(headers, rows);
+      triggerBrowserDownload(json, `${baseName}-cleaned.json`, 'application/json;charset=utf-8');
+    } else if (format === 'xlsx') {
+      const buf = exportXLSXBuffer(headers, rows, { XLSX: window.XLSX });
+      triggerBrowserDownload(
+        buf,
+        `${baseName}-cleaned.xlsx`,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
+    } else if (format === 'summary') {
+      const md = generateChangeSummary(state);
+      triggerBrowserDownload(md, `${baseName}-change-summary.md`, 'text/markdown;charset=utf-8');
+    }
+  },
+};
 
 const toolbarHandlers = {
   onToggleGlobalRule(ruleType) {
@@ -153,11 +189,11 @@ const toolbarHandlers = {
       params.mode = mode;
       label = `${mode} case (${payload.columnName})`;
     } else if (action === COLUMN_RULE_TYPES.NORMALIZE_PHONE) {
-      label = `Normalize Phone (${payload.columnName})`;
+      label = `Fix Phone (${payload.columnName})`;
     } else if (action === COLUMN_RULE_TYPES.NORMALIZE_DATE) {
-      label = `Normalize Date (${payload.columnName})`;
+      label = `Standardize Date (${payload.columnName})`;
     } else if (action === COLUMN_RULE_TYPES.DEDUPLICATE) {
-      label = `Deduplicate (${payload.columnName})`;
+      label = `Remove Duplicates (${payload.columnName})`;
     } else if (action === COLUMN_RULE_TYPES.SPLIT_COLUMN) {
       const delim = window.prompt(t('promptSplitDelimiter'), ' ');
       if (delim === null) return;
@@ -186,36 +222,32 @@ const toolbarHandlers = {
     const nextRules = state.rules.filter((r) => r.id !== ruleId);
     recomputeAndSet(state.rawData, state.fileMeta, nextRules, { page: 1 });
   },
-
-  onExport(format) {
-    const state = store.getState();
-    const { headers, rows } = state.cleanedData;
-    const baseName = (state.fileMeta?.name || 'sheetbuddy').replace(/\.[^.]+$/, '');
-
-    if (format === 'excel-csv') {
-      const csv = exportExcelSafeCSV(headers, rows);
-      triggerBrowserDownload(csv, `${baseName}-cleaned-excel-safe.csv`, 'text/csv;charset=utf-8');
-    } else if (format === 'csv') {
-      const csv = exportStandardCSV(headers, rows);
-      triggerBrowserDownload(csv, `${baseName}-cleaned.csv`, 'text/csv;charset=utf-8');
-    } else if (format === 'json') {
-      const json = exportJSON(headers, rows);
-      triggerBrowserDownload(json, `${baseName}-cleaned.json`, 'application/json;charset=utf-8');
-    } else if (format === 'xlsx') {
-      const buf = exportXLSXBuffer(headers, rows, { XLSX: window.XLSX });
-      triggerBrowserDownload(
-        buf,
-        `${baseName}-cleaned.xlsx`,
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-      );
-    } else if (format === 'summary') {
-      const md = generateChangeSummary(state);
-      triggerBrowserDownload(md, `${baseName}-change-summary.md`, 'text/markdown;charset=utf-8');
-    }
-  },
 };
 
 const gridHandlers = {
+  onSelectColumn(colIndex) {
+    store.setState((prev) => ({
+      ...prev,
+      ui: { ...prev.ui, selectedColumnIndex: colIndex },
+    }));
+  },
+  onSort(colIndex) {
+    store.setState((prev) => {
+      let nextDir = 'asc';
+      let nextCol = colIndex;
+      if (prev.ui.sortColumn === colIndex) {
+        if (prev.ui.sortDirection === 'asc') nextDir = 'desc';
+        else {
+          nextDir = null;
+          nextCol = null;
+        }
+      }
+      return {
+        ...prev,
+        ui: { ...prev.ui, sortColumn: nextCol, sortDirection: nextDir, page: 1 },
+      };
+    });
+  },
   onToggleDiffOnly(checked) {
     store.setState((prev) => ({
       ...prev,
@@ -234,7 +266,7 @@ function renderAll(state) {
   const hasData = Boolean(state.rawData);
   dropzoneApi.setCompact(hasData);
   resetAllBtn?.classList.toggle('hidden', !hasData);
-  renderAuditBar(auditBarEl, state);
+  renderAuditBar(auditBarEl, state, auditBarHandlers);
   renderToolbar(toolbarEl, state, toolbarHandlers);
   renderPreviewGrid(previewGridEl, state, gridHandlers);
 }
@@ -243,6 +275,7 @@ document.getElementById('btn-lang-toggle')?.addEventListener('click', () => {
   setLang(getLang() === 'en' ? 'vi' : 'en');
   syncLangButton();
   applyStaticTranslations();
+  dropzoneApi.refresh();
   renderAll(store.getState());
 });
 

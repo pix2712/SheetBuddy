@@ -31,20 +31,20 @@
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col font-sans antialiased">
   <!-- Header -->
-  <header class="bg-white border-b border-slate-200 px-6 py-3 flex items-center justify-between sticky top-0 z-20">
+  <header class="bg-white border-b border-slate-200 px-6 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
     <div class="flex items-center gap-3">
       <div class="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center font-bold text-lg shadow-sm">
         SB
       </div>
       <div>
         <h1 class="text-lg font-semibold tracking-tight text-slate-900 leading-tight">SheetBuddy</h1>
-        <p data-i18n="subtitle" class="text-xs text-slate-500">Local-first CSV &amp; Excel hygiene — nothing leaves your browser</p>
+        <p data-i18n="subtitle" class="text-xs text-slate-500">Clean CSV &amp; Excel files in seconds — nothing leaves your browser</p>
       </div>
     </div>
-    <div class="flex items-center gap-3">
-      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+    <div class="flex items-center gap-2.5">
+      <span class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
         <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-        <span data-i18n="badgeOffline">100% Offline &amp; In-Memory</span>
+        <span data-i18n="badgeOffline">100% Private &amp; Local</span>
       </span>
       <button
         id="btn-load-sample"
@@ -52,7 +52,7 @@
         data-i18n="btnLoadSample"
         class="px-3 py-1.5 text-xs font-medium rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition"
       >
-        Load Messy Sample Data
+        Try Sample Data
       </button>
       <button
         id="btn-reset-all"
@@ -73,23 +73,31 @@
   </header>
 
   <!-- Main Content -->
-  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex flex-col gap-5">
-    <!-- Dropzone Section -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 flex flex-col gap-4">
+    <!-- Dropzone Section (hidden visually after load; file input stays available) -->
     <section id="dropzone-container"></section>
 
-    <!-- Audit Bar -->
+    <!-- File Status + Download Dropdown -->
     <section id="auditbar-container" class="hidden"></section>
 
-    <!-- Toolbar & Export Controls -->
+    <!-- 1. Quick Clean & 2. Fix a Column -->
     <section id="toolbar-container" class="hidden"></section>
 
     <!-- Preview Grid -->
     <section id="previewgrid-container" class="hidden flex-1"></section>
   </main>
 
-  <footer class="border-t border-slate-200 bg-white py-3 px-6 text-xs text-slate-500 flex items-center justify-between">
-    <span data-i18n="footerLeft">SheetBuddy — Non-destructive, local-first spreadsheet cleaning</span>
-    <span data-i18n="footerRight">Recommended &lt; 30 MB &middot; Hard limit 50 MB</span>
+  <!-- Global Drag-and-Drop Overlay (shown when dragging a file over an open spreadsheet) -->
+  <div id="sb-drag-overlay" class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-6 pointer-events-none">
+    <div class="bg-white border-2 border-dashed border-emerald-500 rounded-2xl px-10 py-8 text-center shadow-xl">
+      <p data-i18n="dragReplaceTitle" class="text-base font-semibold text-slate-900">Drop to replace the current file</p>
+      <p data-i18n="dragReplaceHint" class="text-xs text-slate-500 mt-1">Supports .csv, .tsv, and .xlsx files (up to 50 MB)</p>
+    </div>
+  </div>
+
+  <footer class="border-t border-slate-200 bg-white py-3 px-6 text-xs text-slate-500 flex flex-wrap items-center justify-between gap-2">
+    <span data-i18n="footerLeft">SheetBuddy — Safe, local spreadsheet cleaning</span>
+    <span data-i18n="footerRight">Recommended &lt; 30 MB &middot; Max 50 MB</span>
   </footer>
 
   <script type="module" src="./src/main.js"></script>

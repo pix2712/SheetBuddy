@@ -1,8 +1,11 @@
 import { GLOBAL_RULE_TYPES } from '../core/rules/globalRules.js';
 import { COLUMN_RULE_TYPES } from '../core/rules/columnRules.js';
+import { t } from '../i18n.js';
 
 /**
- * Toolbar for global hygiene toggles, column-level rule builder, active rules list, and export actions.
+ * Clean 1 -> 2 workflow toolbar:
+ * - Card 1: 1. Quick Clean (All Data) with real ON/OFF toggle switches
+ * - Card 2: 2. Fix a Column with grouped actions + neat Find & Replace row
  */
 export function renderToolbar(container, state, handlers) {
   if (!state.rawData) {
@@ -18,112 +21,135 @@ export function renderToolbar(container, state, handlers) {
   const isGlobalEnabled = (type) =>
     rules.some((r) => r.scope === 'global' && r.type === type && r.enabled !== false);
 
+  const selectedIdx = Math.min(Math.max(0, state.ui.selectedColumnIndex || 0), Math.max(0, headers.length - 1));
   const columnOptions = headers
-    .map((h, i) => `<option value="${i}" ${i === state.ui.selectedColumnIndex ? 'selected' : ''}>${escapeHtml(h)}</option>`)
+    .map((h, i) => `<option value="${i}" ${i === selectedIdx ? 'selected' : ''}>${escapeHtml(h)}</option>`)
     .join('');
 
   const columnRules = rules.filter((r) => r.scope === 'column');
 
   container.innerHTML = `
-    <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col gap-4">
-      <!-- Top Row: Global Hygiene + Export -->
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 mr-1">Global Hygiene:</span>
-          ${renderToggleBtn(GLOBAL_RULE_TYPES.TRIM_WHITESPACE, 'Trim Whitespace', isGlobalEnabled(GLOBAL_RULE_TYPES.TRIM_WHITESPACE))}
-          ${renderToggleBtn(GLOBAL_RULE_TYPES.DELETE_EMPTY_ROWS, 'Delete Empty Rows', isGlobalEnabled(GLOBAL_RULE_TYPES.DELETE_EMPTY_ROWS))}
-          ${renderToggleBtn(GLOBAL_RULE_TYPES.SNAKE_CASE_HEADERS, 'snake_case Headers', isGlobalEnabled(GLOBAL_RULE_TYPES.SNAKE_CASE_HEADERS))}
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 mr-1">Export:</span>
-          <button data-export="excel-csv" class="px-3 py-1.5 text-xs font-medium rounded-md bg-emerald-600 hover:bg-emerald-700 text-white transition">
-            Excel-Safe CSV
-          </button>
-          <button data-export="csv" class="px-2.5 py-1.5 text-xs font-medium rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition">
-            Standard CSV
-          </button>
-          <button data-export="xlsx" class="px-2.5 py-1.5 text-xs font-medium rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition">
-            XLSX
-          </button>
-          <button data-export="json" class="px-2.5 py-1.5 text-xs font-medium rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition">
-            JSON
-          </button>
-          <button data-export="summary" class="px-2.5 py-1.5 text-xs font-medium rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition">
-            Change Summary
-          </button>
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- 1. Quick Clean (All Data) -->
+      <div class="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col gap-3">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500">${t('quickCleanTitle')}</h2>
+        <div class="flex flex-col gap-2">
+          ${renderSwitchRow(GLOBAL_RULE_TYPES.TRIM_WHITESPACE, t('ruleTrim'), isGlobalEnabled(GLOBAL_RULE_TYPES.TRIM_WHITESPACE))}
+          ${renderSwitchRow(GLOBAL_RULE_TYPES.DELETE_EMPTY_ROWS, t('ruleEmptyRows'), isGlobalEnabled(GLOBAL_RULE_TYPES.DELETE_EMPTY_ROWS))}
+          ${renderSwitchRow(GLOBAL_RULE_TYPES.SNAKE_CASE_HEADERS, t('ruleSnakeCase'), isGlobalEnabled(GLOBAL_RULE_TYPES.SNAKE_CASE_HEADERS))}
         </div>
       </div>
 
-      <!-- Second Row: Column Actions -->
-      <div class="border-t border-slate-100 pt-3 flex flex-wrap items-center gap-2">
-        <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 mr-1">Column Action:</span>
-        <select id="sb-col-select" class="text-xs border border-slate-300 rounded-md px-2.5 py-1.5 bg-white text-slate-800">
-          ${columnOptions}
-        </select>
+      <!-- 2. Fix a Column -->
+      <div class="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500">${t('fixColumnTitle')}:</h2>
+            <select id="sb-col-select" class="text-xs font-medium border border-slate-300 rounded-md px-2.5 py-1.5 bg-slate-50 text-slate-900">
+              ${columnOptions}
+            </select>
+          </div>
+          <span class="text-[11px] text-slate-400">${t('fixColumnHint')}</span>
+        </div>
 
-        <button data-col-action="${COLUMN_RULE_TYPES.NORMALIZE_PHONE}" class="px-2.5 py-1.5 text-xs rounded-md bg-slate-50 hover:bg-slate-100 border border-slate-300 text-slate-700">
-          Normalize Phone
-        </button>
-        <button data-col-action="${COLUMN_RULE_TYPES.NORMALIZE_DATE}" class="px-2.5 py-1.5 text-xs rounded-md bg-slate-50 hover:bg-slate-100 border border-slate-300 text-slate-700">
-          Normalize Date (ISO)
-        </button>
-        <button data-col-action="${COLUMN_RULE_TYPES.DEDUPLICATE}" class="px-2.5 py-1.5 text-xs rounded-md bg-slate-50 hover:bg-slate-100 border border-slate-300 text-slate-700">
-          Deduplicate Rows
-        </button>
-        <button data-col-action="case-title" class="px-2.5 py-1.5 text-xs rounded-md bg-slate-50 hover:bg-slate-100 border border-slate-300 text-slate-700">
-          Title Case
-        </button>
-        <button data-col-action="case-lower" class="px-2.5 py-1.5 text-xs rounded-md bg-slate-50 hover:bg-slate-100 border border-slate-300 text-slate-700">
-          lowercase
-        </button>
-        <button data-col-action="case-upper" class="px-2.5 py-1.5 text-xs rounded-md bg-slate-50 hover:bg-slate-100 border border-slate-300 text-slate-700">
-          UPPERCASE
-        </button>
-        <button data-col-action="${COLUMN_RULE_TYPES.SPLIT_COLUMN}" class="px-2.5 py-1.5 text-xs rounded-md bg-slate-50 hover:bg-slate-100 border border-slate-300 text-slate-700">
-          Split Column
-        </button>
-        <button data-col-action="${COLUMN_RULE_TYPES.DELETE_COLUMN}" class="px-2.5 py-1.5 text-xs rounded-md bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700">
-          Delete Column
-        </button>
+        <!-- Grouped Actions -->
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="relative">
+            <button id="sb-clean-menu-btn" type="button" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 inline-flex items-center gap-1.5">
+              <span>${t('groupClean')}</span><span class="text-[10px]">&#9662;</span>
+            </button>
+            <div id="sb-clean-menu" class="hidden absolute left-0 mt-1 w-48 bg-white border border-slate-200 rounded-lg shadow-lg py-1 z-30 text-xs">
+              <button type="button" data-col-action="${COLUMN_RULE_TYPES.DEDUPLICATE}" class="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-800">${t('btnDeduplicate')}</button>
+              <button type="button" data-col-action="${COLUMN_RULE_TYPES.NORMALIZE_PHONE}" class="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-800">${t('btnPhone')}</button>
+              <button type="button" data-col-action="${COLUMN_RULE_TYPES.NORMALIZE_DATE}" class="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-800">${t('btnDate')}</button>
+            </div>
+          </div>
 
-        <!-- Inline Find & Replace -->
-        <div class="flex items-center gap-1 ml-auto">
-          <input id="sb-find-input" type="text" placeholder="Find..." class="text-xs border border-slate-300 rounded-md px-2 py-1.5 w-24" />
-          <input id="sb-replace-input" type="text" placeholder="Replace..." class="text-xs border border-slate-300 rounded-md px-2 py-1.5 w-24" />
-          <button id="sb-find-replace-btn" class="px-2.5 py-1.5 text-xs font-medium rounded-md bg-slate-800 hover:bg-slate-900 text-white">
-            Replace
+          <div class="relative">
+            <button id="sb-case-menu-btn" type="button" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 inline-flex items-center gap-1.5">
+              <span>${t('groupCase')}</span><span class="text-[10px]">&#9662;</span>
+            </button>
+            <div id="sb-case-menu" class="hidden absolute left-0 mt-1 w-44 bg-white border border-slate-200 rounded-lg shadow-lg py-1 z-30 text-xs">
+              <button type="button" data-col-action="case-title" class="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-800">${t('btnTitleCase')}</button>
+              <button type="button" data-col-action="case-lower" class="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-800">${t('btnLowerCase')}</button>
+              <button type="button" data-col-action="case-upper" class="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-800">${t('btnUpperCase')}</button>
+            </div>
+          </div>
+
+          <button type="button" data-col-action="${COLUMN_RULE_TYPES.SPLIT_COLUMN}" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700">
+            ${t('btnSplit')}
+          </button>
+
+          <button type="button" data-col-action="${COLUMN_RULE_TYPES.DELETE_COLUMN}" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 ml-auto">
+            ${t('btnDeleteCol')}
           </button>
         </div>
-      </div>
 
-      <!-- Active Column Rules Chips -->
-      ${
-        columnRules.length > 0
-          ? `<div class="border-t border-slate-100 pt-2.5 flex flex-wrap items-center gap-1.5">
-              <span class="text-xs text-slate-500 mr-1">Pipeline:</span>
-              ${columnRules
-                .map(
-                  (r) => `
-                  <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-emerald-50 text-emerald-800 border border-emerald-200">
-                    <span>${escapeHtml(r.label)}</span>
-                    <button data-remove-rule="${escapeHtml(r.id)}" class="text-emerald-600 hover:text-rose-600 font-bold" title="Remove rule">&times;</button>
-                  </span>
-                `
-                )
-                .join('')}
-            </div>`
-          : ''
-      }
+        <!-- Clean Find & Replace Row -->
+        <div class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 pt-1">
+          <input id="sb-find-input" type="text" placeholder="${t('placeholderFind')}" class="text-xs border border-slate-300 rounded-lg px-3 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30" />
+          <input id="sb-replace-input" type="text" placeholder="${t('placeholderReplace')}" class="text-xs border border-slate-300 rounded-lg px-3 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30" />
+          <button id="sb-find-replace-btn" type="button" class="px-4 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-900 text-white transition">
+            ${t('btnApply')}
+          </button>
+        </div>
+
+        <!-- Active Column Rule Pills -->
+        ${
+          columnRules.length > 0
+            ? `<div class="border-t border-slate-100 pt-2.5 flex flex-wrap items-center gap-1.5">
+                <span class="text-[11px] text-slate-500 mr-1">${t('pipelineLabel')}:</span>
+                ${columnRules
+                  .map(
+                    (r) => `
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-emerald-50 text-emerald-800 border border-emerald-200">
+                      <span>${escapeHtml(r.label)}</span>
+                      <button type="button" data-remove-rule="${escapeHtml(r.id)}" class="text-emerald-600 hover:text-rose-600 font-bold" title="${t('removeRuleTitle')}">&times;</button>
+                    </span>
+                  `
+                  )
+                  .join('')}
+              </div>`
+            : ''
+        }
+      </div>
     </div>
   `;
 
-  // Wire global toggles
+  // Wire global toggle switches
   container.querySelectorAll('[data-global-rule]').forEach((btn) => {
     btn.addEventListener('click', () => {
       handlers.onToggleGlobalRule(btn.getAttribute('data-global-rule'));
     });
   });
+
+  // Wire dropdown menus (Clean & Text Case)
+  const cleanBtn = container.querySelector('#sb-clean-menu-btn');
+  const cleanMenu = container.querySelector('#sb-clean-menu');
+  const caseBtn = container.querySelector('#sb-case-menu-btn');
+  const caseMenu = container.querySelector('#sb-case-menu');
+
+  cleanBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    caseMenu?.classList.add('hidden');
+    cleanMenu?.classList.toggle('hidden');
+  });
+
+  caseBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    cleanMenu?.classList.add('hidden');
+    caseMenu?.classList.toggle('hidden');
+  });
+
+  const closeMenus = (e) => {
+    if (!container.contains(e.target)) {
+      cleanMenu?.classList.add('hidden');
+      caseMenu?.classList.add('hidden');
+      document.removeEventListener('click', closeMenus);
+    }
+  };
+  cleanBtn?.addEventListener('click', () => setTimeout(() => document.addEventListener('click', closeMenus), 0));
+  caseBtn?.addEventListener('click', () => setTimeout(() => document.addEventListener('click', closeMenus), 0));
 
   // Wire column selector
   const colSelect = container.querySelector('#sb-col-select');
@@ -134,6 +160,8 @@ export function renderToolbar(container, state, handlers) {
   // Wire column actions
   container.querySelectorAll('[data-col-action]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      cleanMenu?.classList.add('hidden');
+      caseMenu?.classList.add('hidden');
       const action = btn.getAttribute('data-col-action');
       const colIndex = Number(colSelect?.value || 0);
       const columnName = headers[colIndex];
@@ -157,20 +185,31 @@ export function renderToolbar(container, state, handlers) {
       handlers.onRemoveRule(btn.getAttribute('data-remove-rule'));
     });
   });
-
-  // Wire exports
-  container.querySelectorAll('[data-export]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      handlers.onExport(btn.getAttribute('data-export'));
-    });
-  });
 }
 
-function renderToggleBtn(type, label, active) {
-  const classes = active
-    ? 'bg-emerald-600 text-white border-emerald-600'
-    : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100';
-  return `<button data-global-rule="${type}" class="px-2.5 py-1.5 text-xs font-medium rounded-md border transition ${classes}">${label}</button>`;
+function renderSwitchRow(type, label, active) {
+  return `
+    <button
+      type="button"
+      role="switch"
+      aria-checked="${active ? 'true' : 'false'}"
+      data-global-rule="${type}"
+      class="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg border transition text-left ${
+        active
+          ? 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
+          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+      }"
+    >
+      <span class="text-xs font-medium">${label}</span>
+      <span class="relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${
+        active ? 'bg-emerald-500' : 'bg-slate-300'
+      }">
+        <span class="inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform mt-0.5 ${
+          active ? 'translate-x-4 ml-0.5' : 'translate-x-0.5'
+        }"></span>
+      </span>
+    </button>
+  `;
 }
 
 function escapeHtml(str) {
