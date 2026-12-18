@@ -17,6 +17,7 @@ import { initDropzone } from './ui/dropzone.js';
 import { renderAuditBar } from './ui/auditBar.js';
 import { renderToolbar } from './ui/toolbar.js';
 import { renderPreviewGrid } from './ui/previewGrid.js';
+import { getLang, setLang, applyStaticTranslations, t } from './i18n.js';
 
 const dropzoneEl = document.getElementById('dropzone-container');
 const auditBarEl = document.getElementById('auditbar-container');
@@ -24,6 +25,11 @@ const toolbarEl = document.getElementById('toolbar-container');
 const previewGridEl = document.getElementById('previewgrid-container');
 const loadSampleBtn = document.getElementById('btn-load-sample');
 const resetAllBtn = document.getElementById('btn-reset-all');
+
+function syncLangButton() {
+  const btn = document.getElementById('btn-lang-toggle');
+  if (btn) btn.textContent = getLang() === 'en' ? 'VI' : 'EN';
+}
 
 function recomputeAndSet(rawData, fileMeta, rules, uiOverrides = {}) {
   const cleaned = runPipeline(rawData, rules);
@@ -86,7 +92,7 @@ const dropzoneApi = initDropzone(dropzoneEl, {
         selectedColumnIndex: 0,
       });
     } catch (err) {
-      alert(`Failed to parse file: ${err.message}`);
+      alert(`${t('parseError')} ${err.message}`);
     }
   },
 });
@@ -153,7 +159,7 @@ const toolbarHandlers = {
     } else if (action === COLUMN_RULE_TYPES.DEDUPLICATE) {
       label = `Deduplicate (${payload.columnName})`;
     } else if (action === COLUMN_RULE_TYPES.SPLIT_COLUMN) {
-      const delim = window.prompt('Split column using delimiter:', ' ');
+      const delim = window.prompt(t('promptSplitDelimiter'), ' ');
       if (delim === null) return;
       params.delimiter = delim;
       label = `Split "${payload.columnName}" on "${delim}"`;
@@ -224,11 +230,25 @@ const gridHandlers = {
   },
 };
 
-store.subscribe((state) => {
+function renderAll(state) {
   const hasData = Boolean(state.rawData);
   dropzoneApi.setCompact(hasData);
   resetAllBtn?.classList.toggle('hidden', !hasData);
   renderAuditBar(auditBarEl, state);
   renderToolbar(toolbarEl, state, toolbarHandlers);
   renderPreviewGrid(previewGridEl, state, gridHandlers);
+}
+
+document.getElementById('btn-lang-toggle')?.addEventListener('click', () => {
+  setLang(getLang() === 'en' ? 'vi' : 'en');
+  syncLangButton();
+  applyStaticTranslations();
+  renderAll(store.getState());
 });
+
+store.subscribe(renderAll);
+
+// Initialize language on startup
+setLang(getLang());
+syncLangButton();
+applyStaticTranslations();

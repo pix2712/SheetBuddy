@@ -38,17 +38,18 @@
       </div>
       <div>
         <h1 class="text-lg font-semibold tracking-tight text-slate-900 leading-tight">SheetBuddy</h1>
-        <p class="text-xs text-slate-500">Local-first CSV &amp; Excel hygiene — nothing leaves your browser</p>
+        <p data-i18n="subtitle" class="text-xs text-slate-500">Local-first CSV &amp; Excel hygiene — nothing leaves your browser</p>
       </div>
     </div>
     <div class="flex items-center gap-3">
       <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
         <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-        100% Offline &amp; In-Memory
+        <span data-i18n="badgeOffline">100% Offline &amp; In-Memory</span>
       </span>
       <button
         id="btn-load-sample"
         type="button"
+        data-i18n="btnLoadSample"
         class="px-3 py-1.5 text-xs font-medium rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition"
       >
         Load Messy Sample Data
@@ -56,9 +57,17 @@
       <button
         id="btn-reset-all"
         type="button"
+        data-i18n="btnReset"
         class="hidden px-3 py-1.5 text-xs font-medium rounded-md bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 transition"
       >
         Clear File
+      </button>
+      <button
+        id="btn-lang-toggle"
+        type="button"
+        class="px-2.5 py-1.5 text-xs font-semibold rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition"
+      >
+        VI
       </button>
     </div>
   </header>
@@ -79,8 +88,8 @@
   </main>
 
   <footer class="border-t border-slate-200 bg-white py-3 px-6 text-xs text-slate-500 flex items-center justify-between">
-    <span>SheetBuddy — Non-destructive, local-first spreadsheet cleaning</span>
-    <span>Recommended &lt; 30 MB &middot; Hard limit 50 MB</span>
+    <span data-i18n="footerLeft">SheetBuddy — Non-destructive, local-first spreadsheet cleaning</span>
+    <span data-i18n="footerRight">Recommended &lt; 30 MB &middot; Hard limit 50 MB</span>
   </footer>
 
   <script type="module" src="./src/main.js"></script>
