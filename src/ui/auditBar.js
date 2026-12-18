@@ -1,9 +1,8 @@
 import { t } from '../i18n.js';
 
 /**
- * Top workspace status bar: filename, plain-English readiness badge,
- * auto-repair summary, Encoding/Delimiter overrides, Change File,
- * live reconciliation counts, and the single primary Download dropdown.
+ * Top workspace status bar: filename, multi-sheet .xlsx picker (when 2+ tabs),
+ * File options popover (Encoding/Delimiter), Change File, and Download dropdown.
  */
 export function renderAuditBar(container, state, handlers = {}) {
   if (!state.rawData) {
@@ -25,6 +24,8 @@ export function renderAuditBar(container, state, handlers = {}) {
       : '';
 
   const isCsvFile = fileMeta && fileMeta.format !== 'xlsx' && fileMeta.format !== 'xls';
+  const hasMultipleSheets = Array.isArray(fileMeta?.sheetNames) && fileMeta.sheetNames.length > 1;
+
   const repairParts = [];
   if (fileMeta?.fixedMixedRows > 0) repairParts.push(`${fileMeta.fixedMixedRows} ${t('repairMixed')}`);
   if (fileMeta?.paddedRows > 0) repairParts.push(`${fileMeta.paddedRows} ${t('repairPadded')}`);
@@ -41,6 +42,18 @@ export function renderAuditBar(container, state, handlers = {}) {
           <span class="text-sm font-semibold text-slate-900 truncate max-w-xs" title="${escapeHtml(fileMeta?.name || '')}">
             &#128196; ${escapeHtml(fileMeta?.name || 'Dataset')}
           </span>
+          ${
+            hasMultipleSheets
+              ? `<select id="sb-sheet-select" title="${escapeHtml(t('tooltipSheet'))}" class="text-xs font-medium border border-slate-300 rounded-md px-2 py-0.5 bg-slate-50 text-slate-800">
+                  ${fileMeta.sheetNames
+                    .map(
+                      (s) =>
+                        `<option value="${escapeHtml(s)}" ${s === fileMeta.activeSheet ? 'selected' : ''}>${escapeHtml(s)}</option>`
+                    )
+                    .join('')}
+                </select>`
+              : ''
+          }
           ${statusBadge}
           ${formulaBadge}
           ${repairBadge}
@@ -56,23 +69,45 @@ export function renderAuditBar(container, state, handlers = {}) {
         </div>
       </div>
 
-      <!-- Right: Encoding/Delimiter + Change File + Primary Download Dropdown -->
-      <div class="flex flex-wrap items-center gap-2.5 relative">
+      <!-- Right: File Options popover + Change File + Primary Download Dropdown -->
+      <div class="flex flex-wrap items-center gap-2 relative">
         ${
           isCsvFile
-            ? `<select id="sb-encoding-select" title="${escapeHtml(t('tooltipEncoding'))}" class="text-xs border border-slate-300 rounded-lg px-2 py-2 bg-white text-slate-700">
-                <option value="auto" ${fileMeta.encoding === 'utf-8' || !fileMeta.encoding ? 'selected' : ''}>${t('optAuto')} (${(fileMeta.encoding || 'utf-8').toUpperCase()})</option>
-                <option value="utf-8">UTF-8</option>
-                <option value="windows-1252" ${fileMeta.encoding === 'windows-1252' ? 'selected' : ''}>Windows-1252</option>
-                <option value="iso-8859-1" ${fileMeta.encoding === 'iso-8859-1' ? 'selected' : ''}>Latin-1</option>
-              </select>
-              <select id="sb-delimiter-select" title="${escapeHtml(t('tooltipDelimiter'))}" class="text-xs border border-slate-300 rounded-lg px-2 py-2 bg-white text-slate-700">
-                <option value="auto">${t('optAutoDelim')} (${fileMeta.delimiter === '\t' ? 'Tab' : fileMeta.delimiter || ','})</option>
-                <option value=",">,</option>
-                <option value=";">;</option>
-                <option value="\t">Tab</option>
-                <option value="|">|</option>
-              </select>`
+            ? `<div class="relative">
+                <button
+                  id="sb-file-options-btn"
+                  type="button"
+                  aria-expanded="false"
+                  class="px-3 py-2 text-xs font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 inline-flex items-center gap-1.5 transition"
+                >
+                  <span>${t('btnFileOptions')}</span>
+                  <span class="text-[10px] opacity-80">&#9662;</span>
+                </button>
+                <div
+                  id="sb-file-options-menu"
+                  class="hidden absolute right-0 mt-1.5 w-60 bg-white border border-slate-200 rounded-xl shadow-lg p-3 z-40 text-xs flex flex-col gap-3"
+                >
+                  <label class="flex flex-col gap-1 text-slate-600">
+                    <span class="font-medium text-slate-800">${t('labelEncoding')}</span>
+                    <select id="sb-encoding-select" class="text-xs border border-slate-300 rounded-md px-2 py-1.5 bg-white text-slate-800">
+                      <option value="auto" ${fileMeta.encoding === 'utf-8' || !fileMeta.encoding ? 'selected' : ''}>${t('optAuto')} (${(fileMeta.encoding || 'utf-8').toUpperCase()})</option>
+                      <option value="utf-8">UTF-8</option>
+                      <option value="windows-1252" ${fileMeta.encoding === 'windows-1252' ? 'selected' : ''}>Windows-1252</option>
+                      <option value="iso-8859-1" ${fileMeta.encoding === 'iso-8859-1' ? 'selected' : ''}>Latin-1</option>
+                    </select>
+                  </label>
+                  <label class="flex flex-col gap-1 text-slate-600">
+                    <span class="font-medium text-slate-800">${t('labelDelimiter')}</span>
+                    <select id="sb-delimiter-select" class="text-xs border border-slate-300 rounded-md px-2 py-1.5 bg-white text-slate-800">
+                      <option value="auto">${t('optAutoDelim')} (${fileMeta.delimiter === '\t' ? 'Tab' : fileMeta.delimiter || ','})</option>
+                      <option value=",">Comma (,)</option>
+                      <option value=";">Semicolon (;)</option>
+                      <option value="\t">Tab</option>
+                      <option value="|">Pipe (|)</option>
+                    </select>
+                  </label>
+                </div>
+              </div>`
             : ''
         }
 
@@ -122,6 +157,23 @@ export function renderAuditBar(container, state, handlers = {}) {
     </div>
   `;
 
+  container.querySelector('#sb-sheet-select')?.addEventListener('change', (e) => {
+    handlers.onChangeSheet?.(e.target.value);
+  });
+
+  const optBtn = container.querySelector('#sb-file-options-btn');
+  const optMenu = container.querySelector('#sb-file-options-menu');
+  const dlBtn = container.querySelector('#sb-download-toggle');
+  const dlMenu = container.querySelector('#sb-download-menu');
+
+  optBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    dlMenu?.classList.add('hidden');
+    dlBtn?.setAttribute('aria-expanded', 'false');
+    const isHidden = optMenu.classList.toggle('hidden');
+    optBtn.setAttribute('aria-expanded', String(!isHidden));
+  });
+
   container.querySelector('#sb-encoding-select')?.addEventListener('change', (e) => {
     handlers.onChangeEncoding?.(e.target.value);
   });
@@ -134,34 +186,33 @@ export function renderAuditBar(container, state, handlers = {}) {
     handlers.onChangeFile?.();
   });
 
-  const toggleBtn = container.querySelector('#sb-download-toggle');
-  const menu = container.querySelector('#sb-download-menu');
-
-  toggleBtn?.addEventListener('click', (e) => {
+  dlBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
-    const isHidden = menu.classList.toggle('hidden');
-    toggleBtn.setAttribute('aria-expanded', String(!isHidden));
+    optMenu?.classList.add('hidden');
+    optBtn?.setAttribute('aria-expanded', 'false');
+    const isHidden = dlMenu.classList.toggle('hidden');
+    dlBtn.setAttribute('aria-expanded', String(!isHidden));
   });
 
   container.querySelectorAll('[data-export]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      menu.classList.add('hidden');
-      toggleBtn?.setAttribute('aria-expanded', 'false');
+      dlMenu?.classList.add('hidden');
+      dlBtn?.setAttribute('aria-expanded', 'false');
       handlers.onExport?.(btn.getAttribute('data-export'));
     });
   });
 
-  // Close dropdown on outside click
-  const closeMenu = (e) => {
+  const closeMenus = (e) => {
     if (!container.contains(e.target)) {
-      menu?.classList.add('hidden');
-      toggleBtn?.setAttribute('aria-expanded', 'false');
-      document.removeEventListener('click', closeMenu);
+      optMenu?.classList.add('hidden');
+      optBtn?.setAttribute('aria-expanded', 'false');
+      dlMenu?.classList.add('hidden');
+      dlBtn?.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('click', closeMenus);
     }
   };
-  toggleBtn?.addEventListener('click', () => {
-    setTimeout(() => document.addEventListener('click', closeMenu), 0);
-  });
+  optBtn?.addEventListener('click', () => setTimeout(() => document.addEventListener('click', closeMenus), 0));
+  dlBtn?.addEventListener('click', () => setTimeout(() => document.addEventListener('click', closeMenus), 0));
 }
 
 function escapeHtml(str) {

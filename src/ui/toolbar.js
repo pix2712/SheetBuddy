@@ -3,9 +3,9 @@ import { COLUMN_RULE_TYPES } from '../core/rules/columnRules.js';
 import { t } from '../i18n.js';
 
 /**
- * Clean 1 -> 2 workflow toolbar:
- * - Card 1: 1. Quick Clean (All Data) with real ON/OFF toggle switches
- * - Card 2: 2. Fix a Column with grouped actions + neat Find & Replace row
+ * Clean Basic vs. Advanced 1 -> 2 workflow toolbar:
+ * - Card 1: 1. Quick Clean (All Data) with 2 essential ON/OFF switches
+ * - Card 2: 2. Fix a Column (Basic actions visible, Advanced inside "More tools ▾")
  */
 export function renderToolbar(container, state, handlers) {
   if (!state.rawData) {
@@ -26,6 +26,7 @@ export function renderToolbar(container, state, handlers) {
     .map((h, i) => `<option value="${i}" ${i === selectedIdx ? 'selected' : ''}>${escapeHtml(h)}</option>`)
     .join('');
 
+  const snakeEnabled = isGlobalEnabled(GLOBAL_RULE_TYPES.SNAKE_CASE_HEADERS);
   const columnRules = rules.filter((r) => r.scope === 'column');
 
   container.innerHTML = `
@@ -36,7 +37,6 @@ export function renderToolbar(container, state, handlers) {
         <div class="flex flex-col gap-2">
           ${renderSwitchRow(GLOBAL_RULE_TYPES.TRIM_WHITESPACE, t('ruleTrim'), isGlobalEnabled(GLOBAL_RULE_TYPES.TRIM_WHITESPACE))}
           ${renderSwitchRow(GLOBAL_RULE_TYPES.DELETE_EMPTY_ROWS, t('ruleEmptyRows'), isGlobalEnabled(GLOBAL_RULE_TYPES.DELETE_EMPTY_ROWS))}
-          ${renderSwitchRow(GLOBAL_RULE_TYPES.SNAKE_CASE_HEADERS, t('ruleSnakeCase'), isGlobalEnabled(GLOBAL_RULE_TYPES.SNAKE_CASE_HEADERS))}
         </div>
       </div>
 
@@ -52,16 +52,19 @@ export function renderToolbar(container, state, handlers) {
           <span class="text-[11px] text-slate-400">${t('fixColumnHint')}</span>
         </div>
 
-        <!-- Grouped Actions -->
+        <!-- Basic Grouped Actions + Advanced "More tools ▾" -->
         <div class="flex flex-wrap items-center gap-2">
           <div class="relative">
             <button id="sb-clean-menu-btn" type="button" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 inline-flex items-center gap-1.5">
               <span>${t('groupClean')}</span><span class="text-[10px]">&#9662;</span>
             </button>
-            <div id="sb-clean-menu" class="hidden absolute left-0 mt-1 w-48 bg-white border border-slate-200 rounded-lg shadow-lg py-1 z-30 text-xs">
+            <div id="sb-clean-menu" class="hidden absolute left-0 mt-1 w-60 bg-white border border-slate-200 rounded-lg shadow-lg py-1 z-30 text-xs">
               <button type="button" data-col-action="${COLUMN_RULE_TYPES.DEDUPLICATE}" class="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-800">${t('btnDeduplicate')}</button>
+              <button type="button" data-col-action="${COLUMN_RULE_TYPES.DEDUPLICATE_ALL}" class="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-800">${t('btnDeduplicateAll')}</button>
+              <div class="my-1 border-t border-slate-100"></div>
               <button type="button" data-col-action="${COLUMN_RULE_TYPES.NORMALIZE_PHONE}" class="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-800">${t('btnPhone')}</button>
               <button type="button" data-col-action="${COLUMN_RULE_TYPES.NORMALIZE_DATE}" class="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-800">${t('btnDate')}</button>
+              <button type="button" data-col-action="${COLUMN_RULE_TYPES.REMOVE_EMPTY_IN_COLUMN}" class="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-800">${t('btnRemoveEmptyCol')}</button>
             </div>
           </div>
 
@@ -76,9 +79,30 @@ export function renderToolbar(container, state, handlers) {
             </div>
           </div>
 
-          <button type="button" data-col-action="${COLUMN_RULE_TYPES.SPLIT_COLUMN}" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700">
-            ${t('btnSplit')}
-          </button>
+          <div class="relative">
+            <button id="sb-more-menu-btn" type="button" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 inline-flex items-center gap-1.5">
+              <span>${t('groupMore')}</span><span class="text-[10px]">&#9662;</span>
+            </button>
+            <div id="sb-more-menu" class="hidden absolute left-0 mt-1 w-64 bg-white border border-slate-200 rounded-lg shadow-lg py-1.5 z-30 text-xs">
+              <button type="button" data-global-rule="${GLOBAL_RULE_TYPES.SNAKE_CASE_HEADERS}" class="w-full text-left px-3 py-1.5 hover:bg-slate-50 flex items-center justify-between gap-2 text-slate-800">
+                <span>${t('ruleSnakeCase')}</span>
+                <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded ${snakeEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}">${snakeEnabled ? 'ON' : 'OFF'}</span>
+              </button>
+              <div class="my-1 border-t border-slate-100"></div>
+              <button type="button" data-col-action="${COLUMN_RULE_TYPES.RENAME_COLUMN}" class="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-800">${t('btnRenameCol')}</button>
+              <div class="flex items-center justify-between px-3 py-1.5 gap-2">
+                <span class="text-slate-600">${t('labelMoveCol')}</span>
+                <div class="flex items-center gap-1">
+                  <button type="button" data-col-action="move-left" ${selectedIdx <= 0 ? 'disabled' : ''} class="px-2 py-0.5 rounded border border-slate-300 bg-slate-50 hover:bg-slate-100 disabled:opacity-40">&larr; ${t('btnMoveLeft')}</button>
+                  <button type="button" data-col-action="move-right" ${selectedIdx >= headers.length - 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded border border-slate-300 bg-slate-50 hover:bg-slate-100 disabled:opacity-40">${t('btnMoveRight')} &rarr;</button>
+                </div>
+              </div>
+              <button type="button" data-col-action="${COLUMN_RULE_TYPES.SPLIT_COLUMN}" class="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-800">${t('btnSplit')}</button>
+              <button type="button" data-col-action="${COLUMN_RULE_TYPES.MERGE_COLUMNS}" ${headers.length < 2 ? 'disabled' : ''} class="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-800 disabled:opacity-40">${t('btnMergeCols')}</button>
+              <div class="my-1 border-t border-slate-100"></div>
+              <button type="button" data-col-action="${COLUMN_RULE_TYPES.DELETE_MATCHING_ROWS}" class="w-full text-left px-3 py-1.5 hover:bg-rose-50 text-rose-700">${t('btnDeleteMatching')}</button>
+            </div>
+          </div>
 
           <button type="button" data-col-action="${COLUMN_RULE_TYPES.DELETE_COLUMN}" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 ml-auto">
             ${t('btnDeleteCol')}
@@ -116,40 +140,40 @@ export function renderToolbar(container, state, handlers) {
     </div>
   `;
 
-  // Wire global toggle switches
+  // Wire global toggles (both switches and More tools menu item)
   container.querySelectorAll('[data-global-rule]').forEach((btn) => {
     btn.addEventListener('click', () => {
       handlers.onToggleGlobalRule(btn.getAttribute('data-global-rule'));
     });
   });
 
-  // Wire dropdown menus (Clean & Text Case)
-  const cleanBtn = container.querySelector('#sb-clean-menu-btn');
-  const cleanMenu = container.querySelector('#sb-clean-menu');
-  const caseBtn = container.querySelector('#sb-case-menu-btn');
-  const caseMenu = container.querySelector('#sb-case-menu');
+  // Wire dropdown menus
+  const menus = [
+    { btn: container.querySelector('#sb-clean-menu-btn'), el: container.querySelector('#sb-clean-menu') },
+    { btn: container.querySelector('#sb-case-menu-btn'), el: container.querySelector('#sb-case-menu') },
+    { btn: container.querySelector('#sb-more-menu-btn'), el: container.querySelector('#sb-more-menu') },
+  ];
 
-  cleanBtn?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    caseMenu?.classList.add('hidden');
-    cleanMenu?.classList.toggle('hidden');
-  });
+  const hideAllMenus = () => menus.forEach(({ el }) => el?.classList.add('hidden'));
 
-  caseBtn?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    cleanMenu?.classList.add('hidden');
-    caseMenu?.classList.toggle('hidden');
+  menus.forEach(({ btn, el }) => {
+    btn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willShow = el?.classList.contains('hidden');
+      hideAllMenus();
+      if (willShow) el?.classList.remove('hidden');
+    });
   });
 
   const closeMenus = (e) => {
     if (!container.contains(e.target)) {
-      cleanMenu?.classList.add('hidden');
-      caseMenu?.classList.add('hidden');
+      hideAllMenus();
       document.removeEventListener('click', closeMenus);
     }
   };
-  cleanBtn?.addEventListener('click', () => setTimeout(() => document.addEventListener('click', closeMenus), 0));
-  caseBtn?.addEventListener('click', () => setTimeout(() => document.addEventListener('click', closeMenus), 0));
+  menus.forEach(({ btn }) =>
+    btn?.addEventListener('click', () => setTimeout(() => document.addEventListener('click', closeMenus), 0))
+  );
 
   // Wire column selector
   const colSelect = container.querySelector('#sb-col-select');
@@ -160,8 +184,8 @@ export function renderToolbar(container, state, handlers) {
   // Wire column actions
   container.querySelectorAll('[data-col-action]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      cleanMenu?.classList.add('hidden');
-      caseMenu?.classList.add('hidden');
+      if (btn.disabled) return;
+      hideAllMenus();
       const action = btn.getAttribute('data-col-action');
       const colIndex = Number(colSelect?.value || 0);
       const columnName = headers[colIndex];

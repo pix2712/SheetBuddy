@@ -27,7 +27,7 @@ const loadSampleBtn = document.getElementById('btn-load-sample');
 const resetAllBtn = document.getElementById('btn-reset-all');
 
 let lastUploadedFile = null;
-let parseOptions = { encoding: 'auto', delimiter: 'auto' };
+let parseOptions = { encoding: 'auto', delimiter: 'auto', sheetName: undefined };
 
 async function loadAndParseFile(file, nextOptions = parseOptions) {
   lastUploadedFile = file;
@@ -37,12 +37,14 @@ async function loadAndParseFile(file, nextOptions = parseOptions) {
     XLSX: window.XLSX,
     encoding: parseOptions.encoding,
     delimiter: parseOptions.delimiter,
+    sheetName: parseOptions.sheetName,
   });
   recomputeAndSet(rawData, fileMeta, defaultGlobalRules(), {
     page: 1,
     selectedColumnIndex: 0,
     sortColumn: null,
     sortDirection: null,
+    viewMode: 'after',
   });
 }
 
@@ -103,7 +105,7 @@ function defaultGlobalRules() {
 const dropzoneApi = initDropzone(dropzoneEl, {
   async onFileSelected(file) {
     try {
-      await loadAndParseFile(file, { encoding: 'auto', delimiter: 'auto' });
+      await loadAndParseFile(file, { encoding: 'auto', delimiter: 'auto', sheetName: undefined });
     } catch (err) {
       alert(`${t('parseError')} ${err.message}`);
     }
@@ -112,25 +114,34 @@ const dropzoneApi = initDropzone(dropzoneEl, {
 
 loadSampleBtn?.addEventListener('click', () => {
   lastUploadedFile = null;
-  parseOptions = { encoding: 'auto', delimiter: 'auto' };
+  parseOptions = { encoding: 'auto', delimiter: 'auto', sheetName: undefined };
   const { fileMeta, rawData } = loadSampleDataset(window.Papa);
   recomputeAndSet(rawData, fileMeta, defaultGlobalRules(), {
     page: 1,
     selectedColumnIndex: 0,
     sortColumn: null,
     sortDirection: null,
+    viewMode: 'after',
   });
 });
 
 resetAllBtn?.addEventListener('click', () => {
   lastUploadedFile = null;
-  parseOptions = { encoding: 'auto', delimiter: 'auto' };
+  parseOptions = { encoding: 'auto', delimiter: 'auto', sheetName: undefined };
   store.reset();
 });
 
 const auditBarHandlers = {
   onChangeFile() {
     dropzoneApi.triggerFilePicker();
+  },
+  async onChangeSheet(sheetName) {
+    if (!lastUploadedFile) return;
+    try {
+      await loadAndParseFile(lastUploadedFile, { sheetName });
+    } catch (err) {
+      alert(`${t('parseError')} ${err.message}`);
+    }
   },
   async onChangeEncoding(encoding) {
     if (!lastUploadedFile) return;
@@ -210,9 +221,11 @@ const toolbarHandlers = {
 
   onAddColumnAction(action, payload) {
     const state = store.getState();
+    const headers = state.cleanedData.headers || [];
     let type = action;
     let label = '';
     let params = { ...payload };
+    let nextSelectedCol = state.ui.selectedColumnIndex;
 
     if (action === 'case-title' || action === 'case-lower' || action === 'case-upper') {
       type = COLUMN_RULE_TYPES.CHANGE_CASE;
@@ -225,11 +238,49 @@ const toolbarHandlers = {
       label = `Standardize Date (${payload.columnName})`;
     } else if (action === COLUMN_RULE_TYPES.DEDUPLICATE) {
       label = `Remove Duplicates (${payload.columnName})`;
+    } else if (action === COLUMN_RULE_TYPES.DEDUPLICATE_ALL) {
+      label = 'Remove Exact Duplicate Rows';
+    } else if (action === COLUMN_RULE_TYPES.REMOVE_EMPTY_IN_COLUMN) {
+      label = `Remove Blank Rows (${payload.columnName})`;
+    } else if (action === COLUMN_RULE_TYPES.DELETE_MATCHING_ROWS) {
+      const query = window.prompt(t('promptDeleteMatching').replace('{col}', payload.columnName), '');
+      if (!query || !query.trim()) return;
+      params.query = query.trim();
+      label = `Delete rows matching "${params.query}" (${payload.columnName})`;
+    } else if (action === COLUMN_RULE_TYPES.RENAME_COLUMN) {
+      const newName = window.prompt(t('promptRenameCol'), payload.columnName);
+      if (!newName || !newName.trim() || newName.trim() === payload.columnName) return;
+      params.newName = newName.trim();
+      label = `Rename "${payload.columnName}" → "${params.newName}"`;
+    } else if (action === 'move-left' || action === 'move-right') {
+      const from = payload.colIndex;
+      const to = action === 'move-left' ? from - 1 : from + 1;
+      if (to < 0 || to >= headers.length) return;
+      const order = headers.map((_, i) => i);
+      [order[from], order[to]] = [order[to], order[from]];
+      type = COLUMN_RULE_TYPES.REORDER_COLUMNS;
+      params = { order };
+      nextSelectedCol = to;
+      label = `Move "${payload.columnName}" ${action === 'move-left' ? '←' : '→'}`;
     } else if (action === COLUMN_RULE_TYPES.SPLIT_COLUMN) {
       const delim = window.prompt(t('promptSplitDelimiter'), ' ');
       if (delim === null) return;
       params.delimiter = delim;
       label = `Split "${payload.columnName}" on "${delim}"`;
+    } else if (action === COLUMN_RULE_TYPES.MERGE_COLUMNS) {
+      const others = headers.filter((_, i) => i !== payload.colIndex);
+      if (others.length === 0) return;
+      const choiceList = others.map((h, i) => `${i + 1}. ${h}`).join('\n');
+      const pick = window.prompt(`${t('promptMergePick')}\n${choiceList}`, '1');
+      if (pick === null) return;
+      const targetName = others[Number(pick) - 1] || others.find((h) => h === pick.trim());
+      if (!targetName) return;
+      const sep = window.prompt(t('promptMergeSep'), ' ');
+      if (sep === null) return;
+      params.targetColumnName = targetName;
+      params.separator = sep;
+      params.newName = `${payload.columnName}${sep}${targetName}`.trim();
+      label = `Merge "${payload.columnName}" + "${targetName}"`;
     } else if (action === COLUMN_RULE_TYPES.DELETE_COLUMN) {
       label = `Delete Column (${payload.columnName})`;
     } else if (action === COLUMN_RULE_TYPES.FIND_REPLACE) {
@@ -245,7 +296,10 @@ const toolbarHandlers = {
       params,
     };
 
-    recomputeAndSet(state.rawData, state.fileMeta, [...state.rules, newRule], { page: 1 });
+    recomputeAndSet(state.rawData, state.fileMeta, [...state.rules, newRule], {
+      page: 1,
+      selectedColumnIndex: nextSelectedCol,
+    });
   },
 
   onRemoveRule(ruleId) {
@@ -256,6 +310,18 @@ const toolbarHandlers = {
 };
 
 const gridHandlers = {
+  onToggleViewMode(mode) {
+    store.setState((prev) => ({
+      ...prev,
+      ui: {
+        ...prev.ui,
+        viewMode: mode,
+        page: 1,
+        sortColumn: null,
+        sortDirection: null,
+      },
+    }));
+  },
   onSelectColumn(colIndex) {
     store.setState((prev) => ({
       ...prev,

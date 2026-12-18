@@ -1,5 +1,5 @@
 import { runGlobalRule, GLOBAL_RULE_TYPES } from './rules/globalRules.js';
-import { runColumnRule, COLUMN_RULE_TYPES } from './rules/columnRules.js';
+import { runColumnRule, COLUMN_RULE_TYPES, resolveColumnIndex } from './rules/columnRules.js';
 
 /**
  * Non-destructive rule pipeline.
@@ -47,10 +47,7 @@ export function runPipeline(rawData, rules = []) {
       rowOrigin = nextOrigin;
     } else if (rule.type === COLUMN_RULE_TYPES.DEDUPLICATE) {
       const params = rule.params || {};
-      const colIdx =
-        typeof params.colIndex === 'number' && params.colIndex >= 0 && params.colIndex < prevHeaders.length
-          ? params.colIndex
-          : prevHeaders.indexOf(params.columnName);
+      const colIdx = resolveColumnIndex(prevHeaders, params);
       if (colIdx !== -1) {
         const caseSensitive = params.caseSensitive === true;
         const ignoreEmpty = params.ignoreEmpty !== false;
@@ -68,26 +65,70 @@ export function runPipeline(rawData, rules = []) {
         }
         rowOrigin = nextOrigin;
       }
+    } else if (rule.type === COLUMN_RULE_TYPES.DEDUPLICATE_ALL) {
+      const caseSensitive = rule.params?.caseSensitive === true;
+      const seen = new Set();
+      const nextOrigin = [];
+      for (let i = 0; i < prevRows.length; i++) {
+        const key = JSON.stringify(
+          prevHeaders.map((_, idx) => {
+            const val = String(prevRows[i][idx] ?? '').trim();
+            return caseSensitive ? val : val.toLowerCase();
+          })
+        );
+        if (!seen.has(key)) {
+          seen.add(key);
+          nextOrigin.push(rowOrigin[i]);
+        }
+      }
+      rowOrigin = nextOrigin;
+    } else if (rule.type === COLUMN_RULE_TYPES.REMOVE_EMPTY_IN_COLUMN) {
+      const colIdx = resolveColumnIndex(prevHeaders, rule.params || {});
+      if (colIdx !== -1) {
+        const nextOrigin = [];
+        for (let i = 0; i < prevRows.length; i++) {
+          if (String(prevRows[i][colIdx] ?? '').trim() !== '') {
+            nextOrigin.push(rowOrigin[i]);
+          }
+        }
+        rowOrigin = nextOrigin;
+      }
+    } else if (rule.type === COLUMN_RULE_TYPES.DELETE_MATCHING_ROWS) {
+      const params = rule.params || {};
+      const colIdx = resolveColumnIndex(prevHeaders, params);
+      const query = String(params.query ?? '').trim().toLowerCase();
+      if (colIdx !== -1 && query) {
+        const nextOrigin = [];
+        for (let i = 0; i < prevRows.length; i++) {
+          if (!String(prevRows[i][colIdx] ?? '').toLowerCase().includes(query)) {
+            nextOrigin.push(rowOrigin[i]);
+          }
+        }
+        rowOrigin = nextOrigin;
+      }
     }
 
     // Keep colOrigin synchronized when column-structure rules run
     if (rule.type === COLUMN_RULE_TYPES.DELETE_COLUMN) {
-      const params = rule.params || {};
-      const colIdx =
-        typeof params.colIndex === 'number' && params.colIndex >= 0 && params.colIndex < prevHeaders.length
-          ? params.colIndex
-          : prevHeaders.indexOf(params.columnName);
+      const colIdx = resolveColumnIndex(prevHeaders, rule.params || {});
       if (colIdx !== -1) {
         colOrigin = [...colOrigin.slice(0, colIdx), ...colOrigin.slice(colIdx + 1)];
       }
     } else if (rule.type === COLUMN_RULE_TYPES.SPLIT_COLUMN) {
-      const params = rule.params || {};
-      const colIdx =
-        typeof params.colIndex === 'number' && params.colIndex >= 0 && params.colIndex < prevHeaders.length
-          ? params.colIndex
-          : prevHeaders.indexOf(params.columnName);
+      const colIdx = resolveColumnIndex(prevHeaders, rule.params || {});
       if (colIdx !== -1) {
         colOrigin = [...colOrigin.slice(0, colIdx), null, null, ...colOrigin.slice(colIdx + 1)];
+      }
+    } else if (rule.type === COLUMN_RULE_TYPES.MERGE_COLUMNS) {
+      const params = rule.params || {};
+      const colIdx = resolveColumnIndex(prevHeaders, params);
+      const targetIdx = typeof params.targetColIndex === 'number'
+        ? params.targetColIndex
+        : prevHeaders.indexOf(params.targetColumnName);
+      if (colIdx !== -1 && targetIdx !== -1 && colIdx !== targetIdx) {
+        colOrigin = colOrigin
+          .map((orig, i) => (i === colIdx ? null : orig))
+          .filter((_, i) => i !== targetIdx);
       }
     } else if (rule.type === COLUMN_RULE_TYPES.REORDER_COLUMNS) {
       const order = Array.isArray(rule.params?.order) ? rule.params.order : null;

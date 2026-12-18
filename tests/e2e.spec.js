@@ -31,6 +31,7 @@ test.describe('SheetBuddy UI E2E', () => {
     await expect(auditBar).toContainText('2 Excel-safe protected');
 
     // Toggle snake_case header switch
+    await page.click('#sb-more-menu-btn');
     await page.click('[data-global-rule="snake_case_headers"]');
     await expect(page.locator('thead')).toContainText('full_name');
     await expect(page.locator('thead')).toContainText('phone_number');

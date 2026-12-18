@@ -3,6 +3,7 @@ import { t } from '../i18n.js';
 
 /**
  * Paginated preview grid with:
+ * - Before / After view toggle (rawData vs. cleanedData)
  * - Clickable column headers (selects column in "2. Fix a Column")
  * - Non-destructive sorting (preserves original rowIndex for cellDiffs)
  * - Cell-level diff highlights & Excel-safe formula protection indicators
@@ -15,7 +16,7 @@ export function renderPreviewGrid(container, state, handlers) {
   }
 
   container.classList.remove('hidden');
-  const { headers, rows, cellDiffs, headerDiffs } = state.cleanedData;
+
   const {
     page,
     pageSize,
@@ -23,12 +24,19 @@ export function renderPreviewGrid(container, state, handlers) {
     selectedColumnIndex = 0,
     sortColumn = null,
     sortDirection = null,
+    viewMode = 'after',
   } = state.ui;
+
+  const isBefore = viewMode === 'before';
+  const activeData = isBefore ? state.rawData : state.cleanedData;
+  const { headers, rows } = activeData;
+  const cellDiffs = isBefore ? new Map() : state.cleanedData.cellDiffs;
+  const headerDiffs = isBefore ? new Map() : state.cleanedData.headerDiffs;
 
   // Keep original rowIndex so diff highlights stay accurately aligned when filtering or sorting
   let indexedRows = rows.map((row, idx) => ({ row, rowIndex: idx }));
 
-  if (showDiffOnly) {
+  if (!isBefore && showDiffOnly) {
     indexedRows = indexedRows.filter(({ rowIndex }) =>
       headers.some((_, cIdx) => cellDiffs.has(`${rowIndex}:${cIdx}`))
     );
@@ -55,18 +63,48 @@ export function renderPreviewGrid(container, state, handlers) {
   const pageRows = indexedRows.slice(start, start + pageSize);
 
   container.innerHTML = `
-    <div class="bg-white border border-slate-200 rounded-xl shadow-sm flex flex-col overflow-hidden">
+    <div class="bg-white border ${isBefore ? 'border-slate-300' : 'border-slate-200'} rounded-xl shadow-sm flex flex-col overflow-hidden">
       <!-- Grid Controls -->
-      <div class="px-4 py-2.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div class="flex items-center gap-4">
-          <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-700 font-medium">
-            <input id="sb-diff-only" type="checkbox" ${showDiffOnly ? 'checked' : ''} class="rounded border-slate-300 text-emerald-600" />
-            ${t('gridDiffOnly')}
-          </label>
-          <div class="flex items-center gap-3 text-slate-500">
-            <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded diff-cell inline-block"></span> ${t('legendModified')}</span>
-            <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded formula-guarded inline-block border border-violet-300"></span> ${t('legendFormula')}</span>
+      <div class="px-4 py-2.5 border-b border-slate-200 ${isBefore ? 'bg-slate-100' : 'bg-slate-50'} flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div class="flex flex-wrap items-center gap-3">
+          <!-- Before / After Segmented Toggle -->
+          <div class="inline-flex rounded-lg border border-slate-300 bg-white p-0.5 shadow-xs" role="group" aria-label="View mode">
+            <button
+              type="button"
+              data-view-mode="after"
+              class="px-2.5 py-1 rounded-md font-medium transition ${
+                !isBefore
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }"
+            >
+              ${t('viewAfter')}
+            </button>
+            <button
+              type="button"
+              data-view-mode="before"
+              class="px-2.5 py-1 rounded-md font-medium transition ${
+                isBefore
+                  ? 'bg-slate-800 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }"
+            >
+              ${t('viewBefore')}
+            </button>
           </div>
+
+          ${
+            isBefore
+              ? `<span class="text-slate-500 italic">${t('viewingOriginalHint')}</span>`
+              : `<label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-700 font-medium">
+                  <input id="sb-diff-only" type="checkbox" ${showDiffOnly ? 'checked' : ''} class="rounded border-slate-300 text-emerald-600" />
+                  ${t('gridDiffOnly')}
+                </label>
+                <div class="flex items-center gap-3 text-slate-500">
+                  <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded diff-cell inline-block"></span> ${t('legendModified')}</span>
+                  <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded formula-guarded inline-block border border-violet-300"></span> ${t('legendFormula')}</span>
+                </div>`
+          }
         </div>
 
         <div class="flex items-center gap-2 text-slate-600">
@@ -86,11 +124,12 @@ export function renderPreviewGrid(container, state, handlers) {
               ${headers
                 .map((h, cIdx) => {
                   const hDiff = headerDiffs.get(cIdx);
-                  const isSelected = cIdx === selectedColumnIndex;
+                  const isSelected = !isBefore && cIdx === selectedColumnIndex;
                   const isSorted = sortColumn === cIdx && sortDirection;
                   const sortGlyph = isSorted ? (sortDirection === 'asc' ? '&#8593;' : '&#8595;') : '&#8597;';
                   const cls = [
-                    'px-3 py-2 text-left font-semibold border-r border-slate-200 whitespace-nowrap select-none cursor-pointer transition',
+                    'px-3 py-2 text-left font-semibold border-r border-slate-200 whitespace-nowrap select-none transition',
+                    !isBefore ? 'cursor-pointer' : '',
                     hDiff ? 'diff-cell' : '',
                     isSelected ? 'bg-emerald-50 text-emerald-900 shadow-[inset_0_-2px_0_#10b981]' : 'text-slate-700 hover:bg-slate-200/60',
                   ]
@@ -98,9 +137,11 @@ export function renderPreviewGrid(container, state, handlers) {
                     .join(' ');
                   const title = hDiff
                     ? `${t('tooltipOriginal')}: ${escapeHtml(hDiff.before)} · ${t('tooltipSelectCol')}`
-                    : t('tooltipSelectCol');
+                    : !isBefore
+                      ? t('tooltipSelectCol')
+                      : '';
                   return `
-                    <th class="${cls}" data-header-col="${cIdx}" title="${title}">
+                    <th class="${cls}" ${!isBefore ? `data-header-col="${cIdx}"` : ''} title="${title}">
                       <div class="flex items-center justify-between gap-2">
                         <span>${escapeHtml(h)}</span>
                         <button
@@ -128,7 +169,7 @@ export function renderPreviewGrid(container, state, handlers) {
                         .map((_, cIdx) => {
                           const val = row[cIdx] ?? '';
                           const diff = cellDiffs.get(`${rowIndex}:${cIdx}`);
-                          const isFormula = isFormulaInjectionRisk(val);
+                          const isFormula = !isBefore && isFormulaInjectionRisk(val);
                           const cls = diff ? 'diff-cell' : isFormula ? 'formula-guarded' : '';
                           const tooltip = diff
                             ? `${t('tooltipBefore')}: "${escapeHtml(diff.before)}" → ${t('tooltipAfter')}: "${escapeHtml(diff.after)}"`
@@ -147,6 +188,13 @@ export function renderPreviewGrid(container, state, handlers) {
       </div>
     </div>
   `;
+
+  container.querySelectorAll('[data-view-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.getAttribute('data-view-mode');
+      if (mode !== viewMode) handlers.onToggleViewMode?.(mode);
+    });
+  });
 
   container.querySelectorAll('[data-header-col]').forEach((th) => {
     th.addEventListener('click', (e) => {
