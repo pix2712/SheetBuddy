@@ -1,7 +1,14 @@
+import {
+  decodeCsvBuffer,
+  repairMixedDelimiters,
+  normalizeRaggedRows,
+} from './csvRepair.js';
+
 /**
  * Spreadsheet & CSV ingestion using PapaParse and SheetJS.
  * Enforces dynamicTyping: false (preserving leading zeros), cellDates: true,
- * UTF-8 BOM stripping, delimiter auto-detection, and duplicate header suffixing.
+ * UTF-8 auto-detection with Windows-1252 fallback, mixed-delimiter repair,
+ * ragged-row normalization, and duplicate header suffixing.
  */
 
 /**
@@ -159,12 +166,13 @@ export function formatExcelDate(date) {
 }
 
 /**
- * Normalize a 2D array of raw parsed rows into { headers, rows, originalRowLengths }.
+ * Normalize a 2D array of raw parsed rows into { headers, rows, originalRowLengths, paddedRows, overflowRows }.
+ * Pads short rows with '' and appends Extra_Col_N headers for overflow columns so no data is lost.
  * @param {any[][]} matrix
  */
 export function normalizeParsedMatrix(matrix) {
   if (!Array.isArray(matrix) || matrix.length === 0) {
-    return { headers: [], rows: [], originalRowLengths: [] };
+    return { headers: [], rows: [], originalRowLengths: [], paddedRows: 0, overflowRows: 0 };
   }
 
   // Drop trailing completely empty row caused by final newline in CSV
@@ -181,46 +189,48 @@ export function normalizeParsedMatrix(matrix) {
     cell instanceof Date ? formatExcelDate(cell) : String(cell ?? '')
   );
   const headers = deduplicateHeaders(rawHeaders);
-  const colCount = headers.length;
 
   const originalRowLengths = [];
-  const rows = trimmedMatrix.slice(1).map((rawRow) => {
+  const rawRows = trimmedMatrix.slice(1).map((rawRow) => {
     const arr = Array.isArray(rawRow) ? rawRow : [];
     originalRowLengths.push(arr.length);
-    const normalized = new Array(colCount);
-    for (let c = 0; c < colCount; c++) {
-      const val = arr[c];
-      if (val instanceof Date) {
-        normalized[c] = formatExcelDate(val);
-      } else if (val === null || val === undefined) {
-        normalized[c] = '';
-      } else {
-        normalized[c] = String(val);
-      }
-    }
-    return normalized;
+    return arr.map((val) => {
+      if (val instanceof Date) return formatExcelDate(val);
+      if (val === null || val === undefined) return '';
+      return String(val);
+    });
   });
 
-  return { headers, rows, originalRowLengths };
+  const ragged = normalizeRaggedRows(headers, rawRows);
+  return {
+    headers: ragged.headers,
+    rows: ragged.rows,
+    originalRowLengths,
+    paddedRows: ragged.paddedRows,
+    overflowRows: ragged.overflowRows,
+  };
 }
 
 /**
  * Parse a CSV/TSV string into normalized rawData.
- * Uses PapaParse when available (with dynamicTyping: false), or the built-in RFC-4180 parser.
+ * Runs mixed-delimiter row repair before PapaParse when delimiter is 'auto' or explicitly specified.
  * @param {string} rawText
  * @param {object} [options]
  * @param {object} [options.Papa]
  * @param {string} [options.delimiter]
- * @returns {{ headers: string[], rows: string[][], originalRowLengths: number[], delimiter: string }}
  */
 export function parseCSVText(rawText, options = {}) {
-  const cleanText = String(rawText ?? '').replace(/^\uFEFF/, '');
-  const delimiter = options.delimiter || detectDelimiter(cleanText);
+  const forcedDelim = options.delimiter && options.delimiter !== 'auto'
+    ? options.delimiter
+    : 'auto';
+
+  const repaired = repairMixedDelimiters(String(rawText ?? ''), forcedDelim);
+  const delimiter = repaired.delimiter || detectDelimiter(repaired.text);
   const PapaLib = options.Papa || globalThis.Papa;
 
   let matrix;
   if (PapaLib && typeof PapaLib.parse === 'function') {
-    const result = PapaLib.parse(cleanText, {
+    const result = PapaLib.parse(repaired.text, {
       header: false,
       dynamicTyping: false,
       skipEmptyLines: false,
@@ -228,11 +238,15 @@ export function parseCSVText(rawText, options = {}) {
     });
     matrix = result.data || [];
   } else {
-    matrix = parseDelimitedTextFallback(cleanText, delimiter);
+    matrix = parseDelimitedTextFallback(repaired.text, delimiter);
   }
 
   const normalized = normalizeParsedMatrix(matrix);
-  return { ...normalized, delimiter };
+  return {
+    ...normalized,
+    delimiter,
+    fixedMixedRows: repaired.fixedMixedRows,
+  };
 }
 
 /**
@@ -257,7 +271,15 @@ export function parseExcelBuffer(buffer, options = {}) {
 
   const sheetNames = workbook.SheetNames || [];
   if (sheetNames.length === 0) {
-    return { headers: [], rows: [], originalRowLengths: [], sheetNames: [], activeSheet: '' };
+    return {
+      headers: [],
+      rows: [],
+      originalRowLengths: [],
+      paddedRows: 0,
+      overflowRows: 0,
+      sheetNames: [],
+      activeSheet: '',
+    };
   }
 
   const activeSheet = options.sheetName && sheetNames.includes(options.sheetName)
@@ -277,6 +299,8 @@ export function parseExcelBuffer(buffer, options = {}) {
 
 /**
  * High-level browser File parser.
+ * Supports optional encoding ('auto' | 'utf-8' | 'windows-1252' | 'iso-8859-1')
+ * and delimiter ('auto' | ',' | ';' | '\t' | '|').
  * @param {File} file
  * @param {object} [options]
  */
@@ -293,6 +317,10 @@ export async function parseFile(file, options = {}) {
         sizeBytes: file.size,
         format: ext,
         delimiter: null,
+        encoding: null,
+        fixedMixedRows: 0,
+        paddedRows: parsed.paddedRows,
+        overflowRows: parsed.overflowRows,
         sheetNames: parsed.sheetNames,
         activeSheet: parsed.activeSheet,
       },
@@ -304,14 +332,19 @@ export async function parseFile(file, options = {}) {
     };
   }
 
-  const text = await file.text();
-  const parsed = parseCSVText(text, options);
+  const buffer = await file.arrayBuffer();
+  const decoded = decodeCsvBuffer(buffer, options.encoding || 'auto');
+  const parsed = parseCSVText(decoded.text, options);
   return {
     fileMeta: {
       name,
       sizeBytes: file.size,
       format: ext || 'csv',
       delimiter: parsed.delimiter,
+      encoding: decoded.detectedEncoding,
+      fixedMixedRows: parsed.fixedMixedRows,
+      paddedRows: parsed.paddedRows,
+      overflowRows: parsed.overflowRows,
       sheetNames: [],
       activeSheet: null,
     },

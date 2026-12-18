@@ -1,7 +1,8 @@
 import { t } from '../i18n.js';
 
 /**
- * Top workspace status bar: filename, plain-English readiness badge, Change File,
+ * Top workspace status bar: filename, plain-English readiness badge,
+ * auto-repair summary, Encoding/Delimiter overrides, Change File,
  * live reconciliation counts, and the single primary Download dropdown.
  */
 export function renderAuditBar(container, state, handlers = {}) {
@@ -23,6 +24,15 @@ export function renderAuditBar(container, state, handlers = {}) {
       ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-violet-50 text-violet-700 border border-violet-200 cursor-help" title="${escapeHtml(t('auditFormulaGuardTip'))}">${audit.formulaGuardCount} ${t('auditFormulaGuard')}</span>`
       : '';
 
+  const isCsvFile = fileMeta && fileMeta.format !== 'xlsx' && fileMeta.format !== 'xls';
+  const repairParts = [];
+  if (fileMeta?.fixedMixedRows > 0) repairParts.push(`${fileMeta.fixedMixedRows} ${t('repairMixed')}`);
+  if (fileMeta?.paddedRows > 0) repairParts.push(`${fileMeta.paddedRows} ${t('repairPadded')}`);
+  if (fileMeta?.overflowRows > 0) repairParts.push(`${fileMeta.overflowRows} ${t('repairOverflow')}`);
+  const repairBadge = repairParts.length
+    ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-sky-50 text-sky-700 border border-sky-200">${t('repairAutoFixed')}: ${repairParts.join(', ')}</span>`
+    : '';
+
   container.innerHTML = `
     <div class="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-4 shadow-sm">
       <!-- Left: File info + summary counts -->
@@ -33,6 +43,7 @@ export function renderAuditBar(container, state, handlers = {}) {
           </span>
           ${statusBadge}
           ${formulaBadge}
+          ${repairBadge}
         </div>
         <div class="flex flex-wrap items-center gap-2 text-xs text-slate-600">
           <span><strong class="text-slate-900">${audit.outputRows}</strong> ${t('auditRows')}</span>
@@ -45,8 +56,26 @@ export function renderAuditBar(container, state, handlers = {}) {
         </div>
       </div>
 
-      <!-- Right: Change File + Primary Download Dropdown -->
-      <div class="flex items-center gap-2.5 relative">
+      <!-- Right: Encoding/Delimiter + Change File + Primary Download Dropdown -->
+      <div class="flex flex-wrap items-center gap-2.5 relative">
+        ${
+          isCsvFile
+            ? `<select id="sb-encoding-select" title="${escapeHtml(t('tooltipEncoding'))}" class="text-xs border border-slate-300 rounded-lg px-2 py-2 bg-white text-slate-700">
+                <option value="auto" ${fileMeta.encoding === 'utf-8' || !fileMeta.encoding ? 'selected' : ''}>${t('optAuto')} (${(fileMeta.encoding || 'utf-8').toUpperCase()})</option>
+                <option value="utf-8">UTF-8</option>
+                <option value="windows-1252" ${fileMeta.encoding === 'windows-1252' ? 'selected' : ''}>Windows-1252</option>
+                <option value="iso-8859-1" ${fileMeta.encoding === 'iso-8859-1' ? 'selected' : ''}>Latin-1</option>
+              </select>
+              <select id="sb-delimiter-select" title="${escapeHtml(t('tooltipDelimiter'))}" class="text-xs border border-slate-300 rounded-lg px-2 py-2 bg-white text-slate-700">
+                <option value="auto">${t('optAutoDelim')} (${fileMeta.delimiter === '\t' ? 'Tab' : fileMeta.delimiter || ','})</option>
+                <option value=",">,</option>
+                <option value=";">;</option>
+                <option value="\t">Tab</option>
+                <option value="|">|</option>
+              </select>`
+            : ''
+        }
+
         <button
           id="sb-change-file-btn"
           type="button"
@@ -92,6 +121,14 @@ export function renderAuditBar(container, state, handlers = {}) {
       </div>
     </div>
   `;
+
+  container.querySelector('#sb-encoding-select')?.addEventListener('change', (e) => {
+    handlers.onChangeEncoding?.(e.target.value);
+  });
+
+  container.querySelector('#sb-delimiter-select')?.addEventListener('change', (e) => {
+    handlers.onChangeDelimiter?.(e.target.value);
+  });
 
   container.querySelector('#sb-change-file-btn')?.addEventListener('click', () => {
     handlers.onChangeFile?.();

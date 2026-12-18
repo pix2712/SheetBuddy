@@ -26,6 +26,26 @@ const previewGridEl = document.getElementById('previewgrid-container');
 const loadSampleBtn = document.getElementById('btn-load-sample');
 const resetAllBtn = document.getElementById('btn-reset-all');
 
+let lastUploadedFile = null;
+let parseOptions = { encoding: 'auto', delimiter: 'auto' };
+
+async function loadAndParseFile(file, nextOptions = parseOptions) {
+  lastUploadedFile = file;
+  parseOptions = { ...parseOptions, ...nextOptions };
+  const { fileMeta, rawData } = await parseFile(file, {
+    Papa: window.Papa,
+    XLSX: window.XLSX,
+    encoding: parseOptions.encoding,
+    delimiter: parseOptions.delimiter,
+  });
+  recomputeAndSet(rawData, fileMeta, defaultGlobalRules(), {
+    page: 1,
+    selectedColumnIndex: 0,
+    sortColumn: null,
+    sortDirection: null,
+  });
+}
+
 function syncLangButton() {
   const btn = document.getElementById('btn-lang-toggle');
   if (btn) btn.textContent = getLang() === 'en' ? 'VI' : 'EN';
@@ -83,16 +103,7 @@ function defaultGlobalRules() {
 const dropzoneApi = initDropzone(dropzoneEl, {
   async onFileSelected(file) {
     try {
-      const { fileMeta, rawData } = await parseFile(file, {
-        Papa: window.Papa,
-        XLSX: window.XLSX,
-      });
-      recomputeAndSet(rawData, fileMeta, defaultGlobalRules(), {
-        page: 1,
-        selectedColumnIndex: 0,
-        sortColumn: null,
-        sortDirection: null,
-      });
+      await loadAndParseFile(file, { encoding: 'auto', delimiter: 'auto' });
     } catch (err) {
       alert(`${t('parseError')} ${err.message}`);
     }
@@ -100,6 +111,8 @@ const dropzoneApi = initDropzone(dropzoneEl, {
 });
 
 loadSampleBtn?.addEventListener('click', () => {
+  lastUploadedFile = null;
+  parseOptions = { encoding: 'auto', delimiter: 'auto' };
   const { fileMeta, rawData } = loadSampleDataset(window.Papa);
   recomputeAndSet(rawData, fileMeta, defaultGlobalRules(), {
     page: 1,
@@ -110,12 +123,30 @@ loadSampleBtn?.addEventListener('click', () => {
 });
 
 resetAllBtn?.addEventListener('click', () => {
+  lastUploadedFile = null;
+  parseOptions = { encoding: 'auto', delimiter: 'auto' };
   store.reset();
 });
 
 const auditBarHandlers = {
   onChangeFile() {
     dropzoneApi.triggerFilePicker();
+  },
+  async onChangeEncoding(encoding) {
+    if (!lastUploadedFile) return;
+    try {
+      await loadAndParseFile(lastUploadedFile, { encoding });
+    } catch (err) {
+      alert(`${t('parseError')} ${err.message}`);
+    }
+  },
+  async onChangeDelimiter(delimiter) {
+    if (!lastUploadedFile) return;
+    try {
+      await loadAndParseFile(lastUploadedFile, { delimiter });
+    } catch (err) {
+      alert(`${t('parseError')} ${err.message}`);
+    }
   },
   onExport(format) {
     const state = store.getState();
